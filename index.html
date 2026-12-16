@@ -121,6 +121,9 @@
       <div><small>Ends</small><input id="endT" type="time"></div>
     </div>
     <small>Sign-in only opens between these times. Leave both empty to keep it open all day. Uses the device’s local time.</small>
+    <label for="signOutT">Sign-out opens at</label>
+    <input id="signOutT" type="time">
+    <small>After signing in, people can only sign out from this time. Leave empty to allow sign-out any time.</small>
     <label for="newPin">New admin PIN <small>(optional)</small></label>
     <input id="newPin" type="password" autocomplete="off">
     <div class="row">
@@ -139,6 +142,7 @@
   const DEFAULT_SIGNOUT_URL = ``;   // empty = reuse the sign-in form
   const DEFAULT_PIN = `1234`;
   const DEFAULT_START = ``;         // sign-in opens, 24h format, e.g. `08:00` (empty = always open)
+  const DEFAULT_SIGNOUT_TIME = `16:50`; // sign-out button appears at this time (24h, 16:50 = 4:50 PM; empty = always)
   const DEFAULT_END = ``;           // sign-in closes, 24h format, e.g. `09:30`
   // ==================================================================================
 
@@ -157,7 +161,7 @@
   const setState = s => { memState = s; store.set(KEY_STATE, s); };
 
   const getCfg = () => Object.assign(
-    { signIn: DEFAULT_SIGNIN_URL, signOut: DEFAULT_SIGNOUT_URL, pages: 1, pin: DEFAULT_PIN, start: DEFAULT_START, end: DEFAULT_END },
+    { signIn: DEFAULT_SIGNIN_URL, signOut: DEFAULT_SIGNOUT_URL, pages: 1, pin: DEFAULT_PIN, start: DEFAULT_START, end: DEFAULT_END, signOutAt: DEFAULT_SIGNOUT_TIME },
     store.get(KEY_CFG) || {}
   );
 
@@ -193,9 +197,18 @@
     return { set:true, open, start:c.start, end:c.end };
   }
 
+  function signOutState(s){
+    const c = getCfg(), t = toMin(c.signOutAt);
+    if(t === null) return { set:false, ready:true };
+    const d = new Date(), n = d.getHours()*60 + d.getMinutes();
+    const sameDay = new Date(s.inAt).toDateString() === d.toDateString();
+    return { set:true, ready: !sameDay || n >= t, at:c.signOutAt };   // an old sign-in from a past day can always sign out
+  }
+
   let mode = null;
   let loads = 0;
   let lastOpen = null;
+  let lastReady = null;
 
   function show(view){
     ["viewIn","viewOut","viewForm","viewClosed"].forEach(v => $(v).classList.toggle(`hidden`, v !== view));
@@ -223,7 +236,11 @@
     const s = getState();
     if(s.status === `in`){
       $("title").textContent = `Signed in`;
-      $("inInfo").textContent = `Signed in on ${fmt(s.inAt)}. Sign out when you leave.`;
+      const so = signOutState(s);
+      lastReady = so.ready;
+      $("inInfo").textContent = `Signed in on ${fmt(s.inAt)}. ` +
+        (so.ready ? `You can sign out now.` : `You can sign out from ${fmtT(so.at)}.`);
+      $("signOutBtn").classList.toggle(`hidden`, !so.ready);
       $("frame").src = `about:blank`;
       mode = null;
       show(`viewIn`);
@@ -250,9 +267,14 @@
 
   // Open or close automatically when the window starts or ends
   setInterval(() => {
-    if(getState().status !== `idle`) return;
+    const s = getState();
+    if(s.status === `in` && mode === null){
+      if(signOutState(s).ready !== lastReady) render();   // reveal the Sign out button on time
+      return;
+    }
+    if(s.status !== `idle`) return;
     if(windowInfo().open !== lastOpen) render();
-  }, 15000);
+  }, 10000);
 
   // The form reloads after Submit; the extra load tells us a submission happened.
   $("frame").addEventListener(`load`, () => {
@@ -268,7 +290,9 @@
     }
   });
 
-  $("signOutBtn").addEventListener(`click`, () => openForm(`out`));
+  $("signOutBtn").addEventListener(`click`, () => {
+    if(signOutState(getState()).ready) openForm(`out`);
+  });
 
   // ---- Hidden admin: double-tap (or double-click) the logo ----
   const dlg = $("adminDlg");
@@ -295,6 +319,7 @@
       $("inUrl").value = cfg.signIn; $("outUrl").value = cfg.signOut; $("pages").value = cfg.pages;
       $("newPin").value = ``;
       $("startT").value = cfg.start || ``; $("endT").value = cfg.end || ``;
+      $("signOutT").value = cfg.signOutAt || ``;
       $("pinStep").classList.add(`hidden`); $("settingsStep").classList.remove(`hidden`);
     } else {
       $("pinErr").textContent = `Wrong PIN. Try again.`;
@@ -315,6 +340,7 @@
       return;
     }
     cfg.start = st; cfg.end = en;
+    cfg.signOutAt = $("signOutT").value;
     $("saveMsg").style.color = `var(--green)`;
     if($("newPin").value.trim()) cfg.pin = $("newPin").value.trim();
     store.set(KEY_CFG, cfg);
