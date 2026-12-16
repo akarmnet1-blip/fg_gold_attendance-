@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FG Gold | Sign in / Sign out</title>
+<style>
+  :root{
+    --bg:#ffffff; --ink:#1b2a3b; --muted:#667385; --line:#e4e8ee; --soft:#f6f8fb;
+    --gold:#c98a3f; --green:#1d8a47; --green-soft:#eaf6ee; --red:#a8392b; --red-soft:#fbeeec;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:"Segoe UI",system-ui,-apple-system,Helvetica,Arial,sans-serif;}
+  body{min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:28px 16px 40px}
+  main{width:100%;max-width:720px}
+
+  .brand{text-align:center;padding-bottom:18px;margin-bottom:22px;border-bottom:1px solid var(--line);position:relative}
+  .brand::after{content:"";position:absolute;left:50%;bottom:-2px;width:64px;height:3px;margin-left:-32px;background:var(--gold);border-radius:2px}
+  #logo{width:190px;max-width:55vw;height:auto;display:inline-block;
+    user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+    -webkit-tap-highlight-color:transparent;touch-action:manipulation;cursor:default}
+  h1{font-size:1.25rem;font-weight:600;margin:16px 0 0;letter-spacing:.01em;color:var(--ink)}
+
+  button{font:inherit;cursor:pointer;border-radius:6px;border:1px solid var(--ink);
+    background:var(--ink);color:#fff;padding:11px 22px;font-size:.98rem;font-weight:500}
+  button:hover{background:#2a3d54}
+  button.ghost{background:#fff;color:var(--ink);border-color:var(--line);padding:9px 14px;font-size:.92rem}
+  button.ghost:hover{background:var(--soft)}
+  button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid rgba(201,138,63,.55);outline-offset:2px}
+
+  .status{border-radius:10px;padding:24px;border:1px solid var(--line);background:var(--soft);border-left-width:4px}
+  .status h2{margin:0 0 6px;font-size:1.2rem;font-weight:600}
+  .status p{margin:0 0 16px;color:var(--muted);line-height:1.55}
+  .status.in{background:var(--green-soft);border-color:#cfe7d8;border-left-color:var(--green)}
+  .status.in h2{color:var(--green)}
+  .status.out{background:var(--red-soft);border-color:#f0d3cf;border-left-color:var(--red)}
+  .status.out h2{color:var(--red)}
+  .status.closed{background:var(--soft);border-left-color:var(--gold)}
+  .status.closed h2{color:var(--ink)}
+  .timegrid{display:flex;gap:12px;margin-top:4px}
+  .timegrid>div{flex:1}
+
+  .formwrap{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff;box-shadow:0 1px 3px rgba(27,42,59,.06)}
+  .formwrap iframe{display:block;width:100%;height:78vh;min-height:560px;border:0}
+  .hint{color:var(--muted);font-size:.9rem;margin:12px 2px 0;line-height:1.5;text-align:center}
+  .hidden{display:none!important}
+
+  dialog{border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);
+    width:min(560px,92vw);padding:24px;font-family:inherit;box-shadow:0 10px 40px rgba(27,42,59,.18)}
+  dialog::backdrop{background:rgba(27,42,59,.45)}
+  dialog h2{margin:0 0 4px;font-size:1.2rem;font-weight:600}
+  label{display:block;margin:14px 0 4px;font-size:.92rem;font-weight:500}
+  input,textarea{width:100%;font:inherit;font-size:.95rem;padding:9px 10px;border-radius:6px;
+    border:1px solid #cfd6df;background:#fff;color:var(--ink)}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+  .err{color:var(--red);margin:8px 0 0;min-height:1.2em;font-size:.9rem}
+  small{color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">
+    <img id="logo" alt="FG Gold" draggable="false" src="data:image/webp;base64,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">
+    <h1 id="title">Sign in</h1>
+  </div>
+
+  <!-- Signed in -->
+  <section id="viewIn" class="status in hidden">
+    <h2>You’re signed in</h2>
+    <p id="inInfo"></p>
+    <button id="signOutBtn" type="button">Sign out</button>
+  </section>
+
+  <!-- Signed out (locked) -->
+  <section id="viewOut" class="status out hidden">
+    <h2>You’ve signed out</h2>
+    <p id="outInfo"></p>
+    <p style="margin:0">This form is now locked on this device. Contact your administrator if you need access again.</p>
+  </section>
+
+  <!-- Sign-in closed (outside the time window) -->
+  <section id="viewClosed" class="status closed hidden">
+    <h2>Sign-in is closed</h2>
+    <p id="closedInfo" style="margin:0"></p>
+  </section>
+
+  <!-- The Google Form -->
+  <section id="viewForm" class="hidden">
+    <div class="formwrap"><iframe id="frame" title="Google Form" allow="clipboard-write"></iframe></div>
+    <p class="hint" id="formHint">Submit the form to record it. Once you submit, this page locks automatically.</p>
+  </section>
+
+  <p class="hint" id="noLink" style="display:none">No form link is set.</p>
+</main>
+
+<dialog id="adminDlg">
+  <div id="pinStep">
+    <h2>Administrator</h2>
+    <label for="pin">Enter admin PIN</label>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="off">
+    <p class="err" id="pinErr"></p>
+    <div class="row">
+      <button id="pinOk" type="button">Unlock</button>
+      <button class="ghost" type="button" data-close>Cancel</button>
+    </div>
+  </div>
+
+  <div id="settingsStep" class="hidden">
+    <h2>Settings</h2>
+    <label for="inUrl">Sign-in form link</label>
+    <textarea id="inUrl" rows="2"></textarea>
+    <label for="outUrl">Sign-out form link <small>(leave empty to use the same form)</small></label>
+    <textarea id="outUrl" rows="2"></textarea>
+    <label for="pages">Pages (sections) in your form</label>
+    <input id="pages" type="number" min="1" max="20" value="1">
+    <small>Use 1 for a normal one-page form. Add one for each extra “Next” page.</small>
+    <label>Sign-in window</label>
+    <div class="timegrid">
+      <div><small>Starts</small><input id="startT" type="time"></div>
+      <div><small>Ends</small><input id="endT" type="time"></div>
+    </div>
+    <small>Sign-in only opens between these times. Leave both empty to keep it open all day. Uses the device’s local time.</small>
+    <label for="newPin">New admin PIN <small>(optional)</small></label>
+    <input id="newPin" type="password" autocomplete="off">
+    <div class="row">
+      <button id="saveBtn" type="button">Save settings</button>
+      <button class="ghost" id="resetBtn" type="button">Reset this device</button>
+      <button class="ghost" type="button" data-close>Close</button>
+    </div>
+    <p class="err" id="saveMsg" style="color:var(--green)"></p>
+  </div>
+</dialog>
+
+<script>
+(() => {
+  // ====== DEFAULTS: change the link here, or later from the hidden admin panel ======
+  const DEFAULT_SIGNIN_URL = `https://docs.google.com/forms/d/e/1FAIpQLScV1DSjR2DEbUq9tXJAKuB7cwFBQMLo2nhiwaQqNW7WrTzI_g/viewform?usp=header`;
+  const DEFAULT_SIGNOUT_URL = ``;   // empty = reuse the sign-in form
+  const DEFAULT_PIN = `1234`;
+  const DEFAULT_START = ``;         // sign-in opens, 24h format, e.g. `08:00` (empty = always open)
+  const DEFAULT_END = ``;           // sign-in closes, 24h format, e.g. `09:30`
+  // ==================================================================================
+
+  const KEY_CFG = `signlock_config_v1`;
+  const KEY_STATE = `signlock_state_v1`;
+  const $ = id => document.getElementById(id);
+
+  const store = {
+    get(k){ try { return JSON.parse(localStorage.getItem(k)); } catch(e){ return null; } },
+    set(k,v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} },
+    del(k){ try { localStorage.removeItem(k); } catch(e){} }
+  };
+
+  let memState = null;
+  const getState = () => store.get(KEY_STATE) || memState || { status:`idle` };
+  const setState = s => { memState = s; store.set(KEY_STATE, s); };
+
+  const getCfg = () => Object.assign(
+    { signIn: DEFAULT_SIGNIN_URL, signOut: DEFAULT_SIGNOUT_URL, pages: 1, pin: DEFAULT_PIN, start: DEFAULT_START, end: DEFAULT_END },
+    store.get(KEY_CFG) || {}
+  );
+
+  function toEmbed(url){
+    if(!url) return ``;
+    try{
+      const u = new URL(url.trim());
+      u.pathname = u.pathname.replace(/\/(viewform|formResponse|edit)$/,`/viewform`);
+      u.search = ``;
+      u.searchParams.set(`embedded`,`true`);
+      return u.toString();
+    }catch(e){ return ``; }
+  }
+
+  const fmt = ts => new Date(ts).toLocaleString([], { dateStyle:`medium`, timeStyle:`short` });
+
+  // ---- Sign-in time window ----
+  const toMin = t => {
+    if(!/^\d{2}:\d{2}$/.test(t || ``)) return null;
+    const [h,m] = t.split(`:`).map(Number);
+    return h*60 + m;
+  };
+  const fmtT = t => {
+    const m = toMin(t); if(m === null) return ``;
+    const h = Math.floor(m/60), mm = m % 60;
+    return `${((h+11)%12)+1}:${String(mm).padStart(2,`0`)} ${h >= 12 ? `PM` : `AM`}`;
+  };
+  function windowInfo(){
+    const c = getCfg(), a = toMin(c.start), b = toMin(c.end);
+    if(a === null || b === null || a === b) return { set:false, open:true };
+    const d = new Date(), n = d.getHours()*60 + d.getMinutes();
+    const open = a < b ? (n >= a && n < b) : (n >= a || n < b);   // supports overnight windows
+    return { set:true, open, start:c.start, end:c.end };
+  }
+
+  let mode = null;
+  let loads = 0;
+  let lastOpen = null;
+
+  function show(view){
+    ["viewIn","viewOut","viewForm","viewClosed"].forEach(v => $(v).classList.toggle(`hidden`, v !== view));
+  }
+
+  function openForm(which){
+    const cfg = getCfg();
+    const raw = which === `out` ? (cfg.signOut || cfg.signIn) : cfg.signIn;
+    const src = toEmbed(raw);
+    $("noLink").style.display = src ? `none` : `block`;
+    if(!src){ show(null); return; }
+    mode = which;
+    loads = 0;
+    $("title").textContent = which === `out` ? `Sign out` : `Sign in`;
+    const w = windowInfo();
+    $("formHint").textContent = which === `out`
+      ? `Submit the form to sign out. Once you submit, this page locks automatically.`
+      : `Submit the form to sign in. Once you submit, this page locks automatically.`
+        + (w.set ? ` Sign-in is open ${fmtT(w.start)} to ${fmtT(w.end)}.` : ``);
+    $("frame").src = src;
+    show(`viewForm`);
+  }
+
+  function render(){
+    const s = getState();
+    if(s.status === `in`){
+      $("title").textContent = `Signed in`;
+      $("inInfo").textContent = `Signed in on ${fmt(s.inAt)}. Sign out when you leave.`;
+      $("frame").src = `about:blank`;
+      mode = null;
+      show(`viewIn`);
+    } else if(s.status === `out`){
+      $("title").textContent = `Signed out`;
+      $("outInfo").textContent = `Signed in ${fmt(s.inAt)}, signed out ${fmt(s.outAt)}.`;
+      $("frame").src = `about:blank`;
+      mode = null;
+      show(`viewOut`);
+    } else {
+      const w = windowInfo();
+      lastOpen = w.open;
+      if(!w.open){
+        $("title").textContent = `Sign-in closed`;
+        $("closedInfo").textContent = `Sign-in is open from ${fmtT(w.start)} to ${fmtT(w.end)}. Please come back during that time.`;
+        $("frame").src = `about:blank`;
+        mode = null;
+        show(`viewClosed`);
+      } else {
+        openForm(`in`);
+      }
+    }
+  }
+
+  // Open or close automatically when the window starts or ends
+  setInterval(() => {
+    if(getState().status !== `idle`) return;
+    if(windowInfo().open !== lastOpen) render();
+  }, 15000);
+
+  // The form reloads after Submit; the extra load tells us a submission happened.
+  $("frame").addEventListener(`load`, () => {
+    const attr = $("frame").getAttribute(`src`);
+    if(!mode || !attr || attr === `about:blank`) return;
+    loads++;
+    const need = Math.max(1, parseInt(getCfg().pages, 10) || 1) + 1;
+    if(loads >= need){
+      const s = getState();
+      if(mode === `in`) setState({ status:`in`, inAt: Date.now() });
+      else setState({ status:`out`, inAt: s.inAt || Date.now(), outAt: Date.now() });
+      render();
+    }
+  });
+
+  $("signOutBtn").addEventListener(`click`, () => openForm(`out`));
+
+  // ---- Hidden admin: double-tap (or double-click) the logo ----
+  const dlg = $("adminDlg");
+  function openAdmin(){
+    $("pin").value = ``; $("pinErr").textContent = ``; $("saveMsg").textContent = ``;
+    $("pinStep").classList.remove(`hidden`); $("settingsStep").classList.add(`hidden`);
+    if(!dlg.open) dlg.showModal();
+    $("pin").focus();
+  }
+  let lastTap = 0;
+  $("logo").addEventListener(`pointerup`, e => {
+    const now = Date.now();
+    if(now - lastTap < 400){ lastTap = 0; openAdmin(); }
+    else lastTap = now;
+  });
+  $("logo").addEventListener(`dblclick`, e => e.preventDefault());
+  $("logo").addEventListener(`contextmenu`, e => e.preventDefault());
+
+  dlg.querySelectorAll(`[data-close]`).forEach(b => b.addEventListener(`click`, () => dlg.close()));
+
+  function tryUnlock(){
+    if($("pin").value === getCfg().pin){
+      const cfg = getCfg();
+      $("inUrl").value = cfg.signIn; $("outUrl").value = cfg.signOut; $("pages").value = cfg.pages;
+      $("newPin").value = ``;
+      $("startT").value = cfg.start || ``; $("endT").value = cfg.end || ``;
+      $("pinStep").classList.add(`hidden`); $("settingsStep").classList.remove(`hidden`);
+    } else {
+      $("pinErr").textContent = `Wrong PIN. Try again.`;
+    }
+  }
+  $("pinOk").addEventListener(`click`, tryUnlock);
+  $("pin").addEventListener(`keydown`, e => { if(e.key === `Enter`) tryUnlock(); });
+
+  $("saveBtn").addEventListener(`click`, () => {
+    const cfg = getCfg();
+    cfg.signIn = $("inUrl").value.trim();
+    cfg.signOut = $("outUrl").value.trim();
+    cfg.pages = Math.max(1, parseInt($("pages").value, 10) || 1);
+    const st = $("startT").value, en = $("endT").value;
+    if(!!st !== !!en){
+      $("saveMsg").style.color = `var(--red)`;
+      $("saveMsg").textContent = `Set both a start and an end time, or leave both empty.`;
+      return;
+    }
+    cfg.start = st; cfg.end = en;
+    $("saveMsg").style.color = `var(--green)`;
+    if($("newPin").value.trim()) cfg.pin = $("newPin").value.trim();
+    store.set(KEY_CFG, cfg);
+    $("saveMsg").textContent = `Saved.`;
+    render();
+  });
+
+  $("resetBtn").addEventListener(`click`, () => {
+    store.del(KEY_STATE); memState = null;
+    $("saveMsg").textContent = `This device is unlocked. The sign-in form is showing again.`;
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
