@@ -125,6 +125,14 @@
     body.kreg #kRegCard{grid-column:2;grid-row:3 / span 2}
   }
   #modeBtn{font-size:.85rem;padding:8px 16px}
+  /* camera picker */
+  .camrow{display:flex;gap:8px;margin-bottom:10px}
+  .camrow select{flex:1;min-width:0;font:inherit;font-size:.9rem;color:var(--ink);padding:9px 10px;
+    border:1px solid var(--line);border-radius:8px;background:#fff}
+  .camrow select:disabled{opacity:.6}
+  .camrow button{padding:8px 14px;font-size:.85rem;white-space:nowrap}
+  .camnote{font-size:.8rem;color:var(--muted);margin:8px 2px 0;min-height:1.1em}
+  .camnote.warn{color:#b26a00}
 </style>
 </head>
 <body>
@@ -215,7 +223,12 @@
       <button id="kCapBtn" class="capbtn" type="button">Capture my face</button>
     </div>
     <div class="card camcard">
+      <div class="camrow">
+        <select id="camSel" aria-label="Camera" disabled><option>Detecting cameras...</option></select>
+        <button class="ghost" id="camScan" type="button">Rescan</button>
+      </div>
       <div class="camwrap"><video id="cam" autoplay muted playsinline></video><canvas id="camBox"></canvas><div class="oval"></div></div>
+      <p class="camnote" id="camNote"></p>
       <div class="idstatus" id="kStatus"><b id="kTitle">Starting...</b><span id="kText"></span></div>
     </div>
     <button id="kRegBtn" class="bigbtn ghost" type="button">Register my face</button>
@@ -665,36 +678,197 @@
     matcher = labeled.length ? new faceapi.FaceMatcher(labeled, MATCH_DIST) : null;
   }
 
+  let gen = 0;   // bumps every time the camera stops, so stale detection loops quit
+
   function stopKiosk(){
-    clearTimeout(timer); timer = null;
-    if(stream){ stream.getTracks().forEach(t => t.stop()); stream = null; }
+    gen++; clearTimeout(timer); timer = null;
+    if(stream){ stream.getTracks().forEach(t => { t.onended = null; t.stop(); }); stream = null; }
     video.srcObject = null; cx.clearRect(0, 0, cv.width, cv.height);
   }
 
+  // ---------- Smart camera detection (MediaDevices API) ----------
+  const KEY_CAM = `fg_camera_v1`;          // { id, label } of the camera the admin picked or we last used
+  const camSel = $(`camSel`), camNote = $(`camNote`);
+  let cams = [], camId = null, camBusy = false, kioskReady = false, camUserPick = false, devTimer = null;
+
+  const camNoteSet = (t, warn) => { camNote.textContent = t || ``; camNote.classList.toggle(`warn`, !!warn); };
+
+  // Higher score = better kiosk camera. Virtual, infrared and rear cameras are pushed down.
+  function camScore(label){
+    const l = (label || ``).toLowerCase(); let s = 0;
+    if(/virtual|obs|droidcam|iriun|manycam|snap camera|epoccam|ndi|screen|capture|elgato|cam link/.test(l)) s -= 100;
+    if(/infrared|\bir\b|depth|realsense|windows hello/.test(l)) s -= 80;
+    if(/back|rear|environment/.test(l)) s -= 50;
+    if(/integrated|built-?in|facetime|front|internal|user/.test(l)) s += 20;
+    if(/usb|webcam|logitech|brio|c9\d\d|hd pro/.test(l)) s += 20;
+    return s;
+  }
+
+  async function refreshCams(){
+    const all = await navigator.mediaDevices.enumerateDevices();
+    let n = 0;
+    cams = all.filter(d => d.kind === `videoinput`)
+      .map(d => ({ id: d.deviceId, label: d.label || `Camera ${++n}`, named: !!d.label }));
+    return cams;
+  }
+
+  function renderCams(){
+    camSel.innerHTML = ``;
+    if(!cams.length){
+      camSel.appendChild(new Option(`No camera found`, ``)); camSel.disabled = true; return;
+    }
+    cams.forEach(c => camSel.appendChild(new Option(c.label, c.id)));
+    camSel.disabled = false;
+    if(camId && cams.some(c => c.id === camId)) camSel.value = camId;
+  }
+
+  // Order to try: saved choice (by id, then by name because ids reset), then best score first
+  function camOrder(prefId){
+    const saved = store.get(KEY_CAM) || {};
+    const ranked = cams.slice().sort((a, b) => camScore(b.label) - camScore(a.label));
+    const first = cams.find(c => c.id && c.id === prefId)
+      || (!prefId && (cams.find(c => c.id && c.id === saved.id) || cams.find(c => c.named && c.label === saved.label)));
+    const list = first ? [first, ...ranked.filter(c => c !== first)] : ranked;
+    return list.length ? list : [{ id: ``, label: `Default camera` }];
+  }
+
+  function camErr(e){
+    const n = e && e.name;
+    if(n === `NotAllowedError` || n === `PermissionDeniedError`) return `Camera permission was blocked. Click the camera icon in the address bar, allow it, then press Rescan.`;
+    if(n === `NotFoundError` || n === `DevicesNotFoundError`) return `No camera was found. Plug in a webcam, then press Rescan.`;
+    if(n === `NotReadableError` || n === `TrackStartError`) return `The camera is busy. Close other apps or tabs using it (Zoom, Teams, another browser tab), then press Rescan.`;
+    if(n === `OverconstrainedError`) return `That camera does not support the needed settings. Pick another camera.`;
+    if(n === `SecurityError`) return `The camera needs a secure (https) page.`;
+    return (e && e.message) || `The camera could not be started.`;
+  }
+
+  async function openCam(id){
+    const base = { width: { ideal: 640 }, height: { ideal: 480 } };
+    const tries = id ? [{ ...base, deviceId: { exact: id } }] : [];
+    tries.push({ ...base, facingMode: `user` }, true);
+    let last;
+    for(const v of tries){
+      try{ return await navigator.mediaDevices.getUserMedia({ video: v, audio: false }); }
+      catch(e){
+        last = e;
+        if(/NotAllowed|PermissionDenied|Security|NotReadable|TrackStart/.test(e.name)) break;   // other settings will not help
+      }
+    }
+    throw last;
+  }
+
+  // Wait until the camera is actually delivering picture, not just opened
+  async function waitFrames(ms){
+    const t0 = Date.now();
+    while(Date.now() - t0 < ms){
+      if(video.videoWidth > 0 && video.readyState >= 2) return;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    const e = new Error(`The camera opened but sent no picture.`); e.name = `NotReadableError`; throw e;
+  }
+
+  async function startCamera(prefId, retried){
+    if(camBusy) return;
+    camBusy = true; stopKiosk(); camNoteSet(`Detecting cameras...`);
+    try{
+      if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !navigator.mediaDevices.enumerateDevices)
+        throw Object.assign(new Error(`The camera needs a secure (https) page.`), { name: `SecurityError` });
+      await refreshCams(); renderCams();
+      let opened = null, lastErr = null, failed = [];
+      for(const c of camOrder(prefId)){
+        let s = null;
+        try{
+          s = await openCam(c.id);
+          video.srcObject = s; await video.play(); await waitFrames(4000);
+          opened = { s, c }; break;
+        }catch(e){
+          lastErr = e; if(s) s.getTracks().forEach(t => t.stop()); video.srcObject = null;
+          if(/NotAllowed|PermissionDenied|Security/.test(e.name)) break;
+          failed.push(c.label);
+        }
+      }
+      if(!opened) throw lastErr || Object.assign(new Error(`No camera found.`), { name: `NotFoundError` });
+
+      stream = opened.s;
+      const track = stream.getVideoTracks()[0], myGen = gen;
+      await refreshCams();                                   // labels are available now that permission is granted
+      camId = (track.getSettings && track.getSettings().deviceId) || opened.c.id;
+      const cur = cams.find(c => c.id === camId) || { label: track.label || opened.c.label };
+      renderCams();
+
+      // First run without a saved choice: now that names are known, switch once if a clearly better camera exists
+      if(!prefId && !retried && !camUserPick && !(store.get(KEY_CAM) || {}).id){
+        const best = cams.slice().sort((a, b) => camScore(b.label) - camScore(a.label))[0];
+        if(best && best.id !== camId && camScore(best.label) > camScore(cur.label)){
+          camBusy = false; return startCamera(best.id, true);
+        }
+      }
+      store.set(KEY_CAM, { id: camId, label: cur.label });
+      track.onended = () => {
+        if(gen !== myGen || !kioskMode) return;
+        kStatus(`closed`, `Camera disconnected`, `Looking for another camera...`);
+        camNoteSet(`The camera was unplugged or stopped.`, true);
+        setTimeout(() => startCamera(null), 500);
+      };
+      camNoteSet(failed.length ? `Could not open ${failed.join(`, `)}. Using ${cur.label}.` : `Using ${cur.label}${cams.length > 1 ? ` (${cams.length} cameras found)` : ``}.`, failed.length > 0);
+      kStatus(``, `Look at the camera`, IDLE_TXT);
+      tick();
+    }catch(e){
+      stopKiosk(); camNoteSet(``);
+      kStatus(`closed`, `Camera not ready`, camErr(e));
+    }
+    camBusy = false;
+  }
+
+  camSel.addEventListener(`change`, () => {
+    if(!camSel.value) return;
+    camUserPick = true;
+    const c = cams.find(x => x.id === camSel.value);
+    store.set(KEY_CAM, { id: camSel.value, label: c ? c.label : `` });
+    startCamera(camSel.value);
+  });
+  $(`camScan`).addEventListener(`click`, () => { if(kioskReady) startCamera(camId); });
+
+  // Plug or unplug a webcam while the kiosk is running
+  if(navigator.mediaDevices && navigator.mediaDevices.addEventListener){
+    navigator.mediaDevices.addEventListener(`devicechange`, () => {
+      clearTimeout(devTimer);
+      devTimer = setTimeout(async () => {
+        if(!kioskMode || !kioskReady || camBusy) return;
+        const before = cams.map(c => c.id).join();
+        try{ await refreshCams(); }catch(e){ return; }
+        if(cams.map(c => c.id).join() === before) return;
+        const t = stream && stream.getVideoTracks()[0];
+        const alive = t && t.readyState === `live` && cams.some(c => c.id === camId);
+        if(alive){ renderCams(); camNoteSet(`Camera list updated (${cams.length} found).`); }
+        else startCamera(null);
+      }, 500);
+    });
+  }
+
   async function startKiosk(){
-    stopKiosk(); paused = false; busy = false;
+    stopKiosk(); paused = false; busy = false; kioskReady = false;
     kStatus(``, `Starting...`, `Loading the face engine and camera.`);
     try{
       if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
         throw new Error(`The camera needs a secure (https) page.`);
       await loadLib();
       await loadFaces();
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: `user`, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
-      video.srcObject = stream; await video.play();
-      kStatus(``, `Look at the camera`, IDLE_TXT);
-      tick();
+      kioskReady = true;
     }catch(e){
-      kStatus(`closed`, `Kiosk not ready`, e && e.name === `NotAllowedError`
-        ? `Camera permission was blocked. Allow the camera, then reload.` : niceErr(e));
+      kStatus(`closed`, `Kiosk not ready`, niceErr(e)); return;
     }
+    await startCamera(null);
   }
 
   async function tick(){
     clearTimeout(timer);
     if(!kioskMode || !stream) return;
+    const g = gen;
     if(!busy && video.readyState >= 2){
       try{
         const r = await faceapi.detectSingleFace(video, faceOpts(0.5)).withFaceLandmarks().withFaceDescriptor();
+        if(g !== gen) return;   // camera was switched while detecting
         const live = !paused && Date.now() >= holdUntil;
         drawFace(r, tone);
         if(!live){ /* overlay only */ }
@@ -716,7 +890,7 @@
         }
       }catch(e){}
     }
-    timer = setTimeout(tick, 60);
+    if(g === gen) timer = setTimeout(tick, 60);
   }
 
   // Decide sign in or sign out from the time windows; the server enforces them again
