@@ -91,6 +91,40 @@
   .timegrid{display:flex;gap:12px;margin-top:4px}
   .timegrid>div{flex:1}
   small{color:var(--muted)}
+  /* ---------- FACE KIOSK ---------- */
+  .camcard{padding:14px}
+  .camwrap{position:relative;border-radius:12px;overflow:hidden;background:#111;aspect-ratio:4/3}
+  .camwrap video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1);display:block}
+  #camBox{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);pointer-events:none}
+  .oval{position:absolute;inset:8% 26%;border:3px dashed rgba(240,179,35,.9);border-radius:50%;pointer-events:none}
+  .camcard .idstatus{margin:12px 0 0}
+  #kFields .field{margin-bottom:18px} #kFields .q{margin-bottom:8px}
+  .camcard,#kRegCard{border-radius:16px}
+  .regbar{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:16px 20px;border:0;border-radius:16px;
+    background:linear-gradient(135deg,#1f1a10,#3a2c10);color:#fff;box-shadow:0 8px 28px rgba(120,80,10,.28);
+    position:sticky;top:8px;z-index:5}
+  .regbar .rm{flex:1 1 260px;min-width:0}
+  .regbar b{display:block;font-size:1.05rem;font-weight:700}
+  .regbar #kRegErr{display:block;font-size:.92rem;color:#e9dcc0;margin-top:2px;min-height:1.3em}
+  .regbar.ok #kRegErr{color:#7ee2a1} .regbar.err #kRegErr{color:#ff9b8c} .regbar.warn #kRegErr{color:#ffd27a}
+  .steps{display:flex;gap:6px;margin-top:10px}
+  .steps i{width:28px;height:6px;border-radius:99px;background:rgba(255,255,255,.22);transition:background .25s,box-shadow .25s}
+  .steps i.on{background:var(--gold);box-shadow:0 0 8px var(--gold)}
+  .capbtn{background:linear-gradient(135deg,#f0b323,#c98a3f);color:#1b1405;font-weight:700;border-radius:99px;
+    padding:13px 28px;box-shadow:0 4px 14px rgba(240,179,35,.4)}
+  .capbtn:hover{background:linear-gradient(135deg,#f5c242,#d49a50)}
+  #kFields input{max-width:none;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#faf7ee}
+  #kFields input:focus{border:1px solid var(--brand);padding:10px 12px;box-shadow:0 0 0 3px rgba(201,138,63,.25)}
+  @media (min-width:900px){
+    body.kreg main{max-width:980px}
+    body.kreg #viewKiosk{display:grid;grid-template-columns:1.1fr 1fr;gap:12px;align-items:start}
+    body.kreg #viewKiosk>*{margin:0}
+    body.kreg #viewKiosk>.head,body.kreg #kRegBar{grid-column:1/-1}
+    body.kreg .camcard{grid-column:1;grid-row:3}
+    body.kreg #kRegBtn{grid-column:1;grid-row:4}
+    body.kreg #kRegCard{grid-column:2;grid-row:3 / span 2}
+  }
+  #modeBtn{font-size:.85rem;padding:8px 16px}
 </style>
 </head>
 <body>
@@ -166,7 +200,34 @@
     <p class="hint" id="cardHint"></p>
   </section>
 
+  <!-- ============ LAPTOP FACE KIOSK ============ -->
+  <section id="viewKiosk" class="hidden">
+    <div class="card head">
+      <h1>Face Sign-In</h1>
+      <p class="type">Laptop kiosk for staff without a phone</p>
+    </div>
+    <div class="card regbar hidden" id="kRegBar">
+      <div class="rm">
+        <b id="kRegTitle">Register your face</b>
+        <span id="kRegErr"></span>
+        <div class="steps" id="kSteps"></div>
+      </div>
+      <button id="kCapBtn" class="capbtn" type="button">Capture my face</button>
+    </div>
+    <div class="card camcard">
+      <div class="camwrap"><video id="cam" autoplay muted playsinline></video><canvas id="camBox"></canvas><div class="oval"></div></div>
+      <div class="idstatus" id="kStatus"><b id="kTitle">Starting...</b><span id="kText"></span></div>
+    </div>
+    <button id="kRegBtn" class="bigbtn ghost" type="button">Register my face</button>
+    <div class="card hidden" id="kRegCard">
+      <p class="q" style="font-size:1.1rem">Your details</p>
+      <div id="kFields"></div>
+      <p class="hint" style="margin:0">Only a numeric face template is stored. No photo is saved.</p>
+    </div>
+  </section>
+
   <p class="err" id="noLink" style="display:none">Setup incomplete: the sheet link has not been added.</p>
+<p class="hint"><button class="ghost" id="modeBtn" type="button">Laptop face kiosk</button></p>
 </main>
 
 <dialog id="adminDlg">
@@ -197,6 +258,10 @@
       <div><small>Closes</small><input id="outEnd" type="time"></div>
     </div>
     <small>Uses the phone's local time. Defaults: sign in 06:00 to 09:00, sign out 16:45 to 20:00.</small>
+
+    <label for="kioskKey">Kiosk key <small>(same as KIOSK_KEY in the Apps Script)</small></label>
+    <input id="kioskKey" type="password" autocomplete="off">
+    <label style="display:flex;gap:8px;align-items:center;font-weight:400"><input id="reqPin" type="checkbox" style="width:auto"> Require admin PIN for every new face registration</label>
 
     <label for="newPin">New admin PIN <small>(optional)</small></label>
     <input id="newPin" type="password" autocomplete="off">
@@ -239,7 +304,7 @@
   const getCfg = () => Object.assign({
     api: DEFAULT_API_URL, pin: DEFAULT_PIN,
     inStart: DEFAULT_IN_START, inEnd: DEFAULT_IN_END,
-    outStart: DEFAULT_OUT_START, outEnd: DEFAULT_OUT_END
+    outStart: DEFAULT_OUT_START, outEnd: DEFAULT_OUT_END, kioskKey: ``, requirePin: false
   }, store.get(KEY_CFG) || {});
 
   // A random id that identifies this phone/browser
@@ -289,7 +354,8 @@
     return inWindow(start, end);
   };
 
-  const views = [`viewForm`,`viewCard`];
+  const views = [`viewForm`,`viewCard`,`viewKiosk`];
+  let kioskMode = location.hash === `#kiosk`;
   const show = v => views.forEach(x => $(x).classList.toggle(`hidden`, x !== v));
 
   // ---------- Registration form ----------
@@ -380,7 +446,9 @@
 
   function render(){
     $(`noLink`).style.display = getCfg().api && !/PASTE_YOUR/.test(getCfg().api) ? `none` : `block`;
-    if(getUser()){ show(`viewCard`); renderCard(); }
+    $(`modeBtn`).textContent = kioskMode ? `Back to phone mode` : `Laptop face kiosk`;
+    if(kioskMode) show(`viewKiosk`);
+    else if(getUser()){ show(`viewCard`); renderCard(); }
     else {
       show(`viewForm`);
       const cfg = getCfg();
@@ -473,6 +541,7 @@
       $(`apiUrl`).value = cfg.api; $(`newPin`).value = ``;
       $(`inStart`).value = cfg.inStart || ``; $(`inEnd`).value = cfg.inEnd || ``;
       $(`outStart`).value = cfg.outStart || ``; $(`outEnd`).value = cfg.outEnd || ``;
+      $(`kioskKey`).value = cfg.kioskKey || ``; $(`reqPin`).checked = !!cfg.requirePin;
       $(`pinStep`).classList.add(`hidden`); $(`settingsStep`).classList.remove(`hidden`);
     } else {
       $(`pinErr`).textContent = `Wrong PIN. Try again.`;
@@ -489,6 +558,7 @@
     cfg.outStart = $(`outStart`).value || DEFAULT_OUT_START;
     cfg.outEnd = $(`outEnd`).value || DEFAULT_OUT_END;
     if($(`newPin`).value.trim()) cfg.pin = $(`newPin`).value.trim();
+    cfg.kioskKey = $(`kioskKey`).value.trim(); cfg.requirePin = $(`reqPin`).checked;
     store.set(KEY_CFG, cfg);
     $(`saveMsg`).style.color = `var(--green)`;
     $(`saveMsg`).textContent = `Saved.`;
@@ -503,7 +573,262 @@
     render();
   });
 
+  // ================= FACE KIOSK =================
+  // Face templates live in memory only (never in localStorage) and are fetched with the kiosk key.
+  const FACE_LIB = `https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/dist/face-api.js`;
+  const MODEL_URL = `https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/model/`;
+  const MATCH_DIST = 0.5;   // lower = stricter recognition
+  const DUP_DIST = 0.45;    // blocks one face being registered under two IDs
+  const SAMPLES = 5, CONFIRM = 3;
+  const IDLE_TXT = `Stand about an arm's length away. Sign-in and sign-out happen automatically.`;
+  const PROMPTS = [``, `Turn slightly left.`, `Turn slightly right.`, `Look straight again.`, ``];
+  const video = $(`cam`), cv = $(`camBox`), cx = cv.getContext(`2d`);
+  const TONES = { scan: `240,179,35`, ok: `40,200,100`, bad: `235,80,60` };   // gold / green / red
+  let tone = `scan`;
+  // [first point, last point, closed shape] of the 68 face landmarks
+  const GROUPS = [[0,16,0],[17,21,0],[22,26,0],[27,30,0],[31,35,0],[36,41,1],[42,47,1],[48,59,1],[60,67,1]];
+  const LINKS = [[36,45],[39,42],[27,33],[31,35],[48,54],[8,33],[17,36],[26,45],[39,27],[42,27],[31,48],[35,54],[33,51],[0,36],[16,45],[4,48],[12,54]];
+
+  // Futuristic overlay: glowing landmark dots, linking lines, corner brackets and a scan line
+  function drawFace(r, tn){
+    if(video.videoWidth && (cv.width !== video.videoWidth || cv.height !== video.videoHeight)){
+      cv.width = video.videoWidth; cv.height = video.videoHeight;
+    }
+    cx.clearRect(0, 0, cv.width, cv.height);
+    if(!r) return;
+    const c = TONES[tn] || TONES.scan, pts = r.landmarks.positions, b = r.detection.box;
+    const lw = Math.max(1, cv.width / 400);
+    cx.save();
+    cx.lineJoin = `round`; cx.shadowColor = `rgba(${c},1)`; cx.shadowBlur = 8;
+    cx.lineWidth = lw; cx.strokeStyle = `rgba(${c},.28)`;
+    LINKS.forEach(([i, j]) => { cx.beginPath(); cx.moveTo(pts[i].x, pts[i].y); cx.lineTo(pts[j].x, pts[j].y); cx.stroke(); });
+    cx.strokeStyle = `rgba(${c},.8)`;
+    GROUPS.forEach(([a, z, closed]) => {
+      cx.beginPath();
+      for(let i = a; i <= z; i++){ if(i === a) cx.moveTo(pts[i].x, pts[i].y); else cx.lineTo(pts[i].x, pts[i].y); }
+      if(closed) cx.closePath();
+      cx.stroke();
+    });
+    cx.fillStyle = `rgba(${c},1)`;
+    pts.forEach((p, i) => { cx.beginPath(); cx.arc(p.x, p.y, lw * 1.8 + (i % 4 === 0 ? 1 : 0), 0, 6.283); cx.fill(); });
+    const L = Math.min(b.width, b.height) * 0.22;
+    cx.lineWidth = lw * 2; cx.strokeStyle = `rgba(${c},1)`; cx.shadowBlur = 12;
+    [[b.x, b.y, 1, 1], [b.x + b.width, b.y, -1, 1], [b.x, b.y + b.height, 1, -1], [b.x + b.width, b.y + b.height, -1, -1]]
+      .forEach(([x, y, dx, dy]) => { cx.beginPath(); cx.moveTo(x + dx * L, y); cx.lineTo(x, y); cx.lineTo(x, y + dy * L); cx.stroke(); });
+    if(tn === `scan`){
+      const y = b.y + ((Date.now() % 1600) / 1600) * b.height;
+      cx.lineWidth = lw * 1.5; cx.strokeStyle = `rgba(${c},.9)`;
+      cx.beginPath(); cx.moveTo(b.x, y); cx.lineTo(b.x + b.width, y); cx.stroke();
+    }
+    cx.restore();
+  }
+  let faces = [], matcher = null, libP = null, stream = null, timer = null;
+  let paused = false, busy = false, streakId = null, streak = 0, holdUntil = 0;
+  const recent = {};   // empId -> last result shown, avoids re-sending within 60 s
+
+  const kStatus = (kind, title, text) => {
+    $(`kStatus`).className = `idstatus ${kind || ``}`;
+    $(`kTitle`).textContent = title; $(`kText`).textContent = text || ``;
+  };
+  const idle = () => { if(kioskMode && !paused && !busy && Date.now() >= holdUntil){ tone = `scan`; kStatus(``, `Look at the camera`, IDLE_TXT); } };
+  const result = (kind, title, text) => { tone = kind === `closed` ? `bad` : `ok`; kStatus(kind, title, text); holdUntil = Date.now() + 5000; setTimeout(idle, 5200); };
+  const faceOpts = score => new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: score });
+  const niceErr = e => {
+    const m = e && e.message;
+    return (m && !/^(Failed|No sheet link set|Failed to fetch|Load failed|NetworkError.*)$/i.test(m)) ? m
+      : `Could not reach the sheet. Check the internet connection and try again.`;
+  };
+
+  function loadLib(){
+    if(libP) return libP;
+    libP = new Promise((res, rej) => {
+      const sc = document.createElement(`script`);
+      sc.src = FACE_LIB; sc.onload = res;
+      sc.onerror = () => rej(new Error(`Could not load the face engine. Check the internet connection.`));
+      document.head.appendChild(sc);
+    }).then(() => Promise.all([
+      faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+      faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+      faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
+    ])).catch(e => { libP = null; throw e; });
+    return libP;
+  }
+
+  async function loadFaces(){
+    const key = getCfg().kioskKey;
+    if(!key) throw new Error(`Admin: enter the Kiosk key in settings (double-tap the logo).`);
+    const r = await send({ action: `faces`, key });
+    if(!r.ok) throw new Error(r.error || `Could not load faces`);
+    faces = r.faces || [];
+    const labeled = faces.filter(f => f.descriptors && f.descriptors.length)
+      .map(f => new faceapi.LabeledFaceDescriptors(f.empId, f.descriptors.map(d => new Float32Array(d))));
+    matcher = labeled.length ? new faceapi.FaceMatcher(labeled, MATCH_DIST) : null;
+  }
+
+  function stopKiosk(){
+    clearTimeout(timer); timer = null;
+    if(stream){ stream.getTracks().forEach(t => t.stop()); stream = null; }
+    video.srcObject = null; cx.clearRect(0, 0, cv.width, cv.height);
+  }
+
+  async function startKiosk(){
+    stopKiosk(); paused = false; busy = false;
+    kStatus(``, `Starting...`, `Loading the face engine and camera.`);
+    try{
+      if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+        throw new Error(`The camera needs a secure (https) page.`);
+      await loadLib();
+      await loadFaces();
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: `user`, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+      video.srcObject = stream; await video.play();
+      kStatus(``, `Look at the camera`, IDLE_TXT);
+      tick();
+    }catch(e){
+      kStatus(`closed`, `Kiosk not ready`, e && e.name === `NotAllowedError`
+        ? `Camera permission was blocked. Allow the camera, then reload.` : niceErr(e));
+    }
+  }
+
+  async function tick(){
+    clearTimeout(timer);
+    if(!kioskMode || !stream) return;
+    if(!busy && video.readyState >= 2){
+      try{
+        const r = await faceapi.detectSingleFace(video, faceOpts(0.5)).withFaceLandmarks().withFaceDescriptor();
+        const live = !paused && Date.now() >= holdUntil;
+        drawFace(r, tone);
+        if(!live){ /* overlay only */ }
+        else if(!r || r.detection.box.width / video.videoWidth < 0.2){
+          streak = 0; streakId = null; tone = `scan`;
+          if(Date.now() >= holdUntil) kStatus(``, `Look at the camera`, IDLE_TXT);
+        } else if(!matcher){
+          kStatus(`closed`, `No faces registered yet`, `Use "Register my face" below.`);
+        } else {
+          const best = matcher.findBestMatch(r.descriptor);
+          if(best.label === `unknown`){
+            streak = 0; streakId = null; tone = `bad`;
+            kStatus(`closed`, `Face not recognised`, `Move closer and face the camera, or register below.`);
+          } else {
+            streak = best.label === streakId ? streak + 1 : 1; streakId = best.label; tone = `ok`;
+            if(streak >= CONFIRM){ streak = 0; await act(best.label); }
+            else kStatus(``, `Recognising...`, `Hold still.`);
+          }
+        }
+      }catch(e){}
+    }
+    timer = setTimeout(tick, 60);
+  }
+
+  // Decide sign in or sign out from the time windows; the server enforces them again
+  async function act(id){
+    const f = faces.find(x => x.empId === id), name = f ? `${f.first} ${f.last}` : id;
+    const cfg = getCfg(), prev = recent[id];
+    if(prev && Date.now() - prev.t < 60000){ result(prev.kind, prev.title, prev.text); return; }
+    const inOpen = inWindowIncl(cfg.inStart, cfg.inEnd), outOpen = inWindowIncl(cfg.outStart, cfg.outEnd);
+    if(!inOpen && !outOpen){
+      result(`closed`, `Hello, ${name}`, `Sign-in is ${fmtT(cfg.inStart)} to ${fmtT(cfg.inEnd)}. Sign-out is ${fmtT(cfg.outStart)} to ${fmtT(cfg.outEnd)}.`);
+      return;
+    }
+    busy = true; kStatus(``, `Hello, ${name}`, `Saving...`);
+    const keep = (kind, title, text) => { recent[id] = { t: Date.now(), kind, title, text }; result(kind, title, text); };
+    try{
+      let action = inOpen ? `signin` : `signout`;
+      let r = await send({ action, method: `face`, empId: id, key: cfg.kioskKey });
+      if(!r.ok && inOpen && outOpen && action === `signin` && /already signed in/i.test(r.error || ``)){
+        action = `signout`; r = await send({ action, method: `face`, empId: id, key: cfg.kioskKey });
+      }
+      const t = fmt(Date.now());
+      if(r.ok && action === `signin`) keep(`in`, `Signed in, ${name}`, `Welcome. Recorded at ${t}.`);
+      else if(r.ok) keep(`out`, `Signed out, ${name}`, `Goodbye. Recorded at ${t}. See you tomorrow.`);
+      else keep(`closed`, name, r.error || `Could not save.`);
+    }catch(e){ result(`closed`, name, niceErr(e)); }
+    busy = false;
+  }
+
+  // ---------- Face registration ----------
+  const regFields = [[`kEmpId`,`Employee ID Number`,`text`],[`kFirst`,`First Name`,`text`],[`kLast`,`Last Name`,`text`],[`kEmail`,`Email (optional)`,`email`],[`kDept`,`Department`,`text`]];
+  $(`kFields`).innerHTML = regFields.map(([id, l, t]) =>
+    `<div class="field"><p class="q">${l}${id === `kEmail` ? `` : ` <span class="star">*</span>`}</p><input type="${t}" id="${id}" autocomplete="off" aria-label="${l}"></div>`).join(``);
+
+  // Top bar helpers: title + message (kind: ok / err / warn) and the 5 progress bars
+  function say(title, text, kind){
+    $(`kRegTitle`).textContent = title; $(`kRegErr`).textContent = text || ``;
+    const bar = $(`kRegBar`); bar.classList.remove(`ok`, `err`, `warn`); if(kind) bar.classList.add(kind);
+  }
+  function steps(n){
+    $(`kSteps`).innerHTML = Array.from({ length: SAMPLES }, (_, i) => `<i class="${i < n ? `on` : ``}"></i>`).join(``);
+  }
+
+  function setReg(open){
+    $(`kRegCard`).classList.toggle(`hidden`, !open);
+    $(`kRegBar`).classList.toggle(`hidden`, !open);
+    document.body.classList.toggle(`kreg`, open);
+    $(`kRegBtn`).textContent = open ? `Cancel registration` : `Register my face`;
+    paused = open; streak = 0; streakId = null;
+    if(open){ steps(0); say(`Register your face`, `Fill in your details, then press "Capture my face".`); kStatus(``, `Registration`, `Face the camera when you press Capture.`); }
+    else idle();
+  }
+  $(`kRegBtn`).addEventListener(`click`, () => setReg($(`kRegCard`).classList.contains(`hidden`)));
+
+  $(`kCapBtn`).addEventListener(`click`, async () => {
+    const d = {}; regFields.forEach(([id]) => d[id] = $(id).value.trim());
+    if(regFields.some(([id]) => id !== `kEmail` && !d[id])){ say(`Details missing`, `Please fill in every required field.`, `err`); return; }
+    if(d.kEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.kEmail)){ say(`Check the email`, `Enter a valid email address or leave it empty.`, `err`); return; }
+    if(!stream){ say(`Camera not ready`, `Wait for the camera to start, then try again.`, `err`); return; }
+    const exists = faces.some(f => f.empId === d.kEmpId), cfg = getCfg();
+    if(exists || cfg.requirePin){
+      const p = prompt(exists ? `This Employee ID already has a face registered. Enter the admin PIN to replace it.`
+                              : `Enter the admin PIN to register a face.`);
+      if(p !== cfg.pin){ say(`Admin PIN required`, `Ask your administrator to enter the PIN.`, `err`); return; }
+    }
+    const btn = $(`kCapBtn`); btn.disabled = true; busy = true; steps(0);
+    let done = false;
+    try{
+      say(`Scanning...`, `Look straight at the camera.`);
+      const samples = [], t0 = Date.now();
+      while(samples.length < SAMPLES && Date.now() - t0 < 30000){
+        const r = await faceapi.detectSingleFace(video, faceOpts(0.6)).withFaceLandmarks().withFaceDescriptor();
+        drawFace(r, `scan`);
+        if(r && r.detection.box.width / video.videoWidth >= 0.25){
+          if(samples.length && faceapi.euclideanDistance(samples[0], r.descriptor) > 0.5){
+            say(`Scanning...`, `Only one person in front of the camera, please.`, `warn`);
+          } else {
+            const o = matcher && matcher.findBestMatch(r.descriptor);
+            if(o && o.label !== d.kEmpId && o.distance < DUP_DIST)
+              throw new Error(`This face is already registered under a different Employee ID.`);
+            samples.push(r.descriptor); steps(samples.length);
+            say(`Scanning... ${samples.length} of ${SAMPLES}`, PROMPTS[samples.length] || `Hold still.`);
+          }
+        } else say(`Come a little closer`, `Face the camera and move closer so your face fills the oval.`, `warn`);
+        await new Promise(res => setTimeout(res, 700));
+      }
+      if(samples.length < SAMPLES) throw new Error(`Could not capture a clear face. Try better lighting and try again.`);
+      say(`Saving...`, `Storing your face template.`);
+      const r = await send({ action: `registerFace`, key: cfg.kioskKey, empId: d.kEmpId, first: d.kFirst,
+        last: d.kLast, email: d.kEmail, dept: d.kDept,
+        descriptors: samples.map(s => Array.from(s, x => +x.toFixed(4))) });
+      if(!r.ok) throw new Error(r.error || `Failed`);
+      await loadFaces();
+      delete recent[d.kEmpId];
+      regFields.forEach(([id]) => { $(id).value = ``; });
+      say(`Registration complete`, `You can now sign in with your face.`, `ok`); done = true;
+      setTimeout(() => { if(!$(`kRegCard`).classList.contains(`hidden`)) setReg(false); }, 3500);
+    }catch(e){ steps(0); say(`Registration failed`, niceErr(e), `err`); }
+    btn.disabled = false; busy = false;
+  });
+
+  // ---------- Mode switch and housekeeping ----------
+  $(`modeBtn`).addEventListener(`click`, () => {
+    kioskMode = !kioskMode;
+    history.replaceState(null, ``, kioskMode ? `#kiosk` : location.pathname + location.search);
+    render();
+    if(kioskMode) startKiosk(); else { stopKiosk(); setReg(false); }
+  });
+  $(`saveBtn`).addEventListener(`click`, () => { if(kioskMode) startKiosk(); });
+  setInterval(() => { if(kioskMode && libP && !paused && !busy) loadFaces().catch(() => {}); }, 300000);
+
   render();
+  if(kioskMode) startKiosk();
 })();
 </script>
 </body>
