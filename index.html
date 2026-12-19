@@ -276,6 +276,15 @@
     <input id="kioskKey" type="password" autocomplete="off">
     <label style="display:flex;gap:8px;align-items:center;font-weight:400"><input id="reqPin" type="checkbox" style="width:auto"> Require admin PIN for every new face registration</label>
 
+    <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin-top:18px"><input id="geoOn" type="checkbox" style="width:auto"> <b style="font-weight:500">Only allow sign in/out on the premises (GPS)</b></label>
+    <div class="timegrid">
+      <div><small>Site latitude</small><input id="geoLat" type="text" inputmode="decimal" placeholder="8.4657"></div>
+      <div><small>Site longitude</small><input id="geoLng" type="text" inputmode="decimal" placeholder="-13.2317"></div>
+      <div><small>Radius (metres)</small><input id="geoRad" type="text" inputmode="numeric" placeholder="150"></div>
+    </div>
+    <div class="row" style="margin-top:10px"><button class="ghost" id="geoHere" type="button">Use my current location as the site</button></div>
+    <small id="geoMsg">Stand at the middle of the premises (outdoors is best) when you press the button.</small>
+
     <label for="newPin">New admin PIN <small>(optional)</small></label>
     <input id="newPin" type="password" autocomplete="off">
     <div class="row">
@@ -317,8 +326,40 @@
   const getCfg = () => Object.assign({
     api: DEFAULT_API_URL, pin: DEFAULT_PIN,
     inStart: DEFAULT_IN_START, inEnd: DEFAULT_IN_END,
-    outStart: DEFAULT_OUT_START, outEnd: DEFAULT_OUT_END, kioskKey: ``, requirePin: false
+    outStart: DEFAULT_OUT_START, outEnd: DEFAULT_OUT_END, kioskKey: ``, requirePin: false,
+    geoOn: false, geoLat: ``, geoLng: ``, geoRadius: 150
   }, store.get(KEY_CFG) || {});
+
+  // ---------- GPS premises check ----------
+  const toRad = x => x * Math.PI / 180;
+  const metres = (a1, o1, a2, o2) => {
+    const R = 6371000, dA = toRad(a2 - a1), dO = toRad(o2 - o1);
+    const h = Math.sin(dA/2)**2 + Math.cos(toRad(a1)) * Math.cos(toRad(a2)) * Math.sin(dO/2)**2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  };
+  function getFix(maxAge){
+    return new Promise((res, rej) => {
+      if(!navigator.geolocation) return rej(new Error(`This device cannot share its location, so you cannot sign in or out.`));
+      navigator.geolocation.getCurrentPosition(p => res(p.coords), e => rej(new Error(
+        e.code === 1 ? `Location is blocked. Allow location for this page in the browser settings, then try again.`
+        : e.code === 3 ? `Could not get your location in time. Turn on GPS and try again.`
+        : `Your location is unavailable. Turn on GPS and try again.`)),
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: maxAge || 0 });
+    });
+  }
+  // Returns null when the check is off, a fix object when inside, or throws a readable message when outside.
+  // lenient = laptop kiosk (Wi-Fi location is rough), so accuracy is allowed to be worse.
+  async function checkGeo(lenient){
+    const c = getCfg(), lat = parseFloat(c.geoLat), lng = parseFloat(c.geoLng), rad = parseFloat(c.geoRadius) || 150;
+    if(!c.geoOn || !isFinite(lat) || !isFinite(lng)) return null;
+    const p = await getFix(lenient ? 120000 : 0);
+    const acc = Math.round(p.accuracy || 0), d = Math.round(metres(lat, lng, p.latitude, p.longitude));
+    if(acc > (lenient ? 1500 : 200))
+      throw new Error(`Your location is not accurate enough (about ${acc} m). Turn on GPS or precise location, step outside if needed, and try again.`);
+    if(d - (lenient ? Math.min(acc, 300) : 0) > rad)
+      throw new Error(`You are about ${d} m from the premises. You must be on site to sign in or out.`);
+    return { lat: +p.latitude.toFixed(6), lng: +p.longitude.toFixed(6), acc, dist: d };
+  }
 
   // A random id that identifies this phone/browser
   function getDeviceId(){
@@ -508,9 +549,12 @@
     const b = $(`mainBtn`), old = b.textContent;
     b.disabled = true; b.textContent = `Saving...`; $(`cardErr`).textContent = ``;
     try{
+      b.textContent = `Checking location...`;
+      const geo = await checkGeo(false);
+      b.textContent = `Saving...`;
       const r = await send({
         action: which === `in` ? `signin` : `signout`,
-        deviceId: getDeviceId(), ...u
+        deviceId: getDeviceId(), ...u, ...(geo ? { geo } : {})
       });
       if(!r.ok) throw new Error(r.error || `Failed`);
       const now = Date.now();
@@ -555,6 +599,7 @@
       $(`inStart`).value = cfg.inStart || ``; $(`inEnd`).value = cfg.inEnd || ``;
       $(`outStart`).value = cfg.outStart || ``; $(`outEnd`).value = cfg.outEnd || ``;
       $(`kioskKey`).value = cfg.kioskKey || ``; $(`reqPin`).checked = !!cfg.requirePin;
+      $(`geoOn`).checked = !!cfg.geoOn; $(`geoLat`).value = cfg.geoLat; $(`geoLng`).value = cfg.geoLng; $(`geoRad`).value = cfg.geoRadius || 150;
       $(`pinStep`).classList.add(`hidden`); $(`settingsStep`).classList.remove(`hidden`);
     } else {
       $(`pinErr`).textContent = `Wrong PIN. Try again.`;
@@ -572,10 +617,25 @@
     cfg.outEnd = $(`outEnd`).value || DEFAULT_OUT_END;
     if($(`newPin`).value.trim()) cfg.pin = $(`newPin`).value.trim();
     cfg.kioskKey = $(`kioskKey`).value.trim(); cfg.requirePin = $(`reqPin`).checked;
+    cfg.geoOn = $(`geoOn`).checked; cfg.geoLat = $(`geoLat`).value.trim(); cfg.geoLng = $(`geoLng`).value.trim();
+    cfg.geoRadius = parseInt($(`geoRad`).value, 10) || 150;
+    const geoBad = cfg.geoOn && (!isFinite(parseFloat(cfg.geoLat)) || !isFinite(parseFloat(cfg.geoLng)));
+    if(geoBad) cfg.geoOn = false;
     store.set(KEY_CFG, cfg);
-    $(`saveMsg`).style.color = `var(--green)`;
-    $(`saveMsg`).textContent = `Saved.`;
+    $(`saveMsg`).style.color = geoBad ? `var(--req)` : `var(--green)`;
+    $(`saveMsg`).textContent = geoBad ? `Saved, but GPS check is OFF: set the site latitude and longitude first.` : `Saved.`;
     render();
+  });
+
+  $(`geoHere`).addEventListener(`click`, async () => {
+    const m = $(`geoMsg`); m.textContent = `Getting your location...`;
+    try{
+      const p = await getFix(0);
+      $(`geoLat`).value = p.latitude.toFixed(6); $(`geoLng`).value = p.longitude.toFixed(6);
+      if(!$(`geoRad`).value) $(`geoRad`).value = 150;
+      $(`geoOn`).checked = true;
+      m.textContent = `Site set (accuracy about ${Math.round(p.accuracy)} m). Choose a radius larger than that, then press Save settings.`;
+    }catch(e){ m.textContent = e.message; }
   });
 
   $(`eraseBtn`).addEventListener(`click`, () => {
@@ -906,10 +966,12 @@
     busy = true; kStatus(``, `Hello, ${name}`, `Saving...`);
     const keep = (kind, title, text) => { recent[id] = { t: Date.now(), kind, title, text }; result(kind, title, text); };
     try{
+      const geo = await checkGeo(true);
+      const extra = geo ? { geo } : {};
       let action = inOpen ? `signin` : `signout`;
-      let r = await send({ action, method: `face`, empId: id, key: cfg.kioskKey });
+      let r = await send({ action, method: `face`, empId: id, key: cfg.kioskKey, ...extra });
       if(!r.ok && inOpen && outOpen && action === `signin` && /already signed in/i.test(r.error || ``)){
-        action = `signout`; r = await send({ action, method: `face`, empId: id, key: cfg.kioskKey });
+        action = `signout`; r = await send({ action, method: `face`, empId: id, key: cfg.kioskKey, ...extra });
       }
       const t = fmt(Date.now());
       if(r.ok && action === `signin`) keep(`in`, `Signed in, ${name}`, `Welcome. Recorded at ${t}.`);
